@@ -102,7 +102,23 @@ test("two clients share imported playlists, manual matches and feedback; stream 
     artist: "A",
     url: "https://upload.wikimedia.org/example.mp3",
   };
+  const batch = {
+    playlist: "text:Road",
+    key,
+    choices: [song],
+    complete: true,
+    selected: false,
+  };
+  await post("/match/auto", batch);
+  const current = async () =>
+    (await (await fetch(base + "/state", { headers })).json()).playlists.find(
+      (p) => p.name === "Road",
+    ).tracks[0];
+  assert.equal((await current()).suggestions[0].id, song.id);
+  await post("/match/auto", { ...batch, selected: true });
+  assert.equal((await current()).online.id, song.id);
   await post("/match/online", { key, song });
+  await post("/match/auto", { ...batch, choices: [] });
   await post("/import/paste", paste);
   const synced = await (await fetch(base + "/state", { headers })).json();
   const road = synced.playlists.find((p) => p.name === "Road");

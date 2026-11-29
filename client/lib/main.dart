@@ -6,6 +6,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'api.dart';
 import 'online_catalog.dart';
+import 'recording_match.dart';
 import 'playback.dart';
 
 void main() {
@@ -286,10 +287,14 @@ class _LibraryPageState extends State<LibraryPage> {
     );
   }
 
+  String time(int ms) =>
+      '${ms ~/ 60000}:${(ms ~/ 1000 % 60).toString().padLeft(2, "0")}';
+
   Future<RowData?> choose(
     String title,
     List<RowData> rows, {
     String field = 'title',
+    bool audition = false,
   }) async {
     String filter = '';
     return showDialog<RowData>(
@@ -315,7 +320,23 @@ class _LibraryPageState extends State<LibraryPage> {
                             .contains(filter))
                           ListTile(
                             title: Text(row[field]),
-                            subtitle: field == 'title'
+                            leading: audition
+                                ? IconButton(
+                                    icon: const Icon(Icons.play_circle_outline),
+                                    tooltip: '試聽這個版本',
+                                    onPressed: () => run(() => play([row])),
+                                  )
+                                : null,
+                            subtitle: audition
+                                ? Text(
+                                    [
+                                      row['artist'],
+                                      row['source'] ?? '私人曲庫',
+                                      if ((row['duration'] ?? 0) > 0)
+                                        time((row['duration'] * 1000).toInt()),
+                                    ].join(' · '),
+                                  )
+                                : field == 'title'
                                 ? Text(row['artist'] ?? '')
                                 : null,
                             onTap: () => Navigator.pop(c, row),
@@ -329,6 +350,165 @@ class _LibraryPageState extends State<LibraryPage> {
         ),
       ),
     );
+  }
+
+  bool importing = false;
+  String? loginTicket;
+  Future<void> importAction(Future<void> Function() action) async {
+    if (importing) return;
+    setState(() => importing = true);
+    try {
+      await action();
+    } finally {
+      if (mounted) setState(() => importing = false);
+    }
+  }
+
+  Future<String?> sourceProvider() async {
+    final choice = await choose('選擇來源帳號', [
+      {'id': 'spotify', 'name': 'Spotify'},
+      {'id': 'youtube', 'name': 'YouTube / YouTube Music'},
+    ], field: 'name');
+    return choice?['id'];
+  }
+
+  Future<void> configureAccount() async {
+    final provider = await sourceProvider();
+    if (provider == null || !mounted) return;
+    final redirect = api.endpoint('/oauth/callback/$provider').toString();
+    String id = '', secret = '';
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: Text('設定 ${provider == "spotify" ? "Spotify" : "Google"} 登入'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text('將下列回呼網址登記到來源平台的 OAuth 應用程式。'),
+              SelectableText(redirect),
+              TextField(
+                decoration: const InputDecoration(labelText: 'Client ID'),
+                onChanged: (v) => id = v,
+              ),
+              if (provider == 'youtube')
+                TextField(
+                  decoration: const InputDecoration(
+                    labelText: 'Web Client Secret',
+                  ),
+                  obscureText: true,
+                  onChanged: (v) => secret = v,
+                ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(c),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(c, true),
+            child: const Text('儲存'),
+          ),
+        ],
+      ),
+    );
+    if (ok == true) {
+      await api.request('/admin/account', {
+        'provider': provider,
+        'id': id,
+        'secret': secret,
+      });
+      notice('來源登入設定已儲存');
+    }
+  }
+
+  Future<void> accountImport() async {
+    final provider = await sourceProvider();
+    if (provider == null) return;
+    final start = await api.request('/account/login', {
+      'provider': provider,
+      'redirect': api.endpoint('/oauth/callback/$provider').toString(),
+    });
+    final String ticket = start['ticket'];
+    if (!mounted) return;
+    setState(() => loginTicket = ticket);
+    try {
+      await external(Uri.parse(start['url']));
+      notice('請在瀏覽器授權，完成後回到 Xmusic 選歌單');
+      while (mounted && loginTicket == ticket) {
+        final data = await api.request('/account/lists', {'ticket': ticket});
+        if (!mounted || loginTicket != ticket) return;
+        if (data['pending'] == true) {
+          await Future<void>.delayed(const Duration(seconds: 2));
+          continue;
+        }
+        setState(() => loginTicket = null);
+        final rows = List<RowData>.from(data['lists']);
+        if (rows.isEmpty) {
+          notice('來源帳號沒有可匯入的歌單');
+          return;
+        }
+        final list = await choose('選擇要匯入的歌單', rows, field: 'name');
+        if (list == null) return;
+        final result = await api.request('/account/import', {
+          'ticket': ticket,
+          'id': list['id'],
+        });
+        await autoMatch(result['id']);
+        return;
+      }
+    } finally {
+      if (mounted) setState(() => loginTicket = null);
+      await api.request('/account/close', {'ticket': ticket});
+    }
+  }
+
+  Future<void> autoMatch(String id) async {
+    await refresh();
+    if (!mounted) return;
+    setState(() {
+      selected = id;
+      page = 1;
+    });
+    final list = lists.firstWhere((p) => p['id'] == id);
+    final pending = <String, RowData>{
+      for (final t in list['tracks'])
+        if (t['song'] == null &&
+            t['online'] == null &&
+            t['checked'] != true &&
+            (t['candidates'] as List).isEmpty)
+          t['key']: Map<String, dynamic>.from(t),
+    };
+    var count = 0, failed = 0;
+    for (final t in pending.values) {
+      if (!mounted) return;
+      notice('正在配對 ${++count}/${pending.length} · ${t["title"]}');
+      var complete = true;
+      List<RowData> found;
+      try {
+        found = await catalog.search(
+          t['title'],
+          onFailure: (_) => complete = false,
+        );
+      } catch (_) {
+        failed++;
+        continue;
+      }
+      if (!complete) failed++;
+      final result = recordingChoices(t, found);
+      await api.request('/match/auto', {
+        'playlist': id,
+        'key': t['key'],
+        'selected': complete && result.certain,
+        'choices': result.choices,
+        'complete': complete,
+      });
+      if (count == 1 || count % 5 == 0) await refresh();
+    }
+    await refresh();
+    notice(failed > 0 ? '已匯入，$failed 首因音源查詢失敗可重試' : '配對完成');
   }
 
   Future<void> pastePlaylist() async {
@@ -378,13 +558,7 @@ class _LibraryPageState extends State<LibraryPage> {
       'name': name,
       'content': content,
     });
-    await refresh();
-    if (mounted) {
-      setState(() {
-        selected = imported['id'];
-        message = '已匯入 ${imported["count"]} 首';
-      });
-    }
+    await autoMatch(imported['id']);
   }
 
   Future<void> importPlaylist() async {
@@ -406,11 +580,13 @@ class _LibraryPageState extends State<LibraryPage> {
       ],
     );
     if (file != null) {
-      await mutate('/import', {
+      final result = await api.request('/import', {
         'filename': file.name,
         'content': await file.readAsString(),
       });
-      setState(() => selected = null);
+      for (final id in result["ids"]) {
+        await autoMatch(id);
+      }
     }
   }
 
@@ -639,12 +815,28 @@ class _LibraryPageState extends State<LibraryPage> {
             spacing: 8,
             children: [
               FilledButton.icon(
-                onPressed: () => run(pastePlaylist),
+                onPressed: importing
+                    ? null
+                    : () => run(() => importAction(accountImport)),
+                icon: const Icon(Icons.account_circle_outlined),
+                label: const Text("從帳號匯入"),
+              ),
+              if (loginTicket != null)
+                TextButton(
+                  onPressed: () => setState(() => loginTicket = null),
+                  child: const Text("取消登入"),
+                ),
+              OutlinedButton.icon(
+                onPressed: importing
+                    ? null
+                    : () => run(() => importAction(pastePlaylist)),
                 icon: const Icon(Icons.file_upload_outlined),
                 label: const Text('貼上歌單'),
               ),
               OutlinedButton(
-                onPressed: () => run(importPlaylist),
+                onPressed: importing
+                    ? null
+                    : () => run(() => importAction(importPlaylist)),
                 child: const Text('從檔案匯入'),
               ),
               OutlinedButton(
@@ -679,7 +871,18 @@ class _LibraryPageState extends State<LibraryPage> {
           (t) =>
               t['online'] == null &&
               t['song'] == null &&
-              t['candidates'].isNotEmpty,
+              (t['candidates'].isNotEmpty ||
+                  (t['suggestions'] as List? ?? []).isNotEmpty),
+        )
+        .length;
+    final unchecked = tracks
+        .where(
+          (t) =>
+              t['online'] == null &&
+              t['song'] == null &&
+              t['checked'] != true &&
+              t['candidates'].isEmpty &&
+              (t['suggestions'] as List? ?? []).isEmpty,
         )
         .length;
     return Column(
@@ -693,6 +896,19 @@ class _LibraryPageState extends State<LibraryPage> {
               icon: const Icon(Icons.arrow_back),
             ),
             Text(p['name']),
+            if (tracks.any(
+              (t) =>
+                  t['checked'] != true &&
+                  t['online'] == null &&
+                  t['song'] == null &&
+                  t['candidates'].isEmpty,
+            ))
+              TextButton(
+                onPressed: importing
+                    ? null
+                    : () => run(() => importAction(() => autoMatch(p['id']))),
+                child: const Text('繼續配對'),
+              ),
             TextButton(
               onPressed: () => run(() => play(ready)),
               child: Text('播放全部（${ready.length} 首）'),
@@ -700,7 +916,7 @@ class _LibraryPageState extends State<LibraryPage> {
           ],
         ),
         Text(
-          '共 ${tracks.length} 首 · 待確認 $review · 缺音源 ${tracks.length - ready.length - review}',
+          '可播放 ${ready.length} · 待選版本 $review · 缺音源 ${tracks.length - ready.length - review - unchecked} · 待查 $unchecked',
         ),
         Expanded(
           child: ListView.builder(
@@ -708,14 +924,42 @@ class _LibraryPageState extends State<LibraryPage> {
             itemBuilder: (_, i) {
               final t = tracks[i];
               final RowData? s = t['online'] ?? byId[t['song']];
+              final options = <RowData>[
+                for (final key in t['candidates'])
+                  if (byId[key] != null) byId[key]!,
+                ...List<RowData>.from(t['suggestions'] ?? []),
+              ];
               return ListTile(
                 title: Text(t['title']),
                 subtitle: Text(
                   s == null
-                      ? '待配對 · ${t['artist']}'
+                      ? '${options.isNotEmpty
+                            ? "點選版本"
+                            : t["checked"] == true
+                            ? "缺音源"
+                            : "待查詢"} · ${t['artist']}'
                       : '${s['artist']} · ${s['title']}',
                 ),
-                onTap: s == null ? null : () => run(() => play([s])),
+                onTap: s != null
+                    ? () => run(() => play([s]))
+                    : options.isEmpty
+                    ? null
+                    : () => run(() async {
+                        final choice = await choose(
+                          '選擇錄音版本',
+                          options,
+                          audition: true,
+                        );
+                        if (choice != null) {
+                          final online = choice['id'].toString().startsWith(
+                            'online:',
+                          );
+                          await mutate(online ? '/match/online' : '/match', {
+                            'key': t['key'],
+                            'song': online ? choice : choice['id'],
+                          });
+                        }
+                      }),
                 trailing: PopupMenuButton<String>(
                   onSelected: (a) => run(() async {
                     if (a == 'online') {
@@ -796,6 +1040,10 @@ class _LibraryPageState extends State<LibraryPage> {
         ),
       ),
       if (state.isNotEmpty) ...[
+        TextButton(
+          onPressed: () => run(configureAccount),
+          child: const Text('設定來源帳號登入'),
+        ),
         TextButton(
           onPressed: () => run(() async {
             String key = "";
@@ -930,8 +1178,6 @@ class _LibraryPageState extends State<LibraryPage> {
       );
     }
     if (MediaQuery.sizeOf(context).width >= 760) {
-      String time(int ms) =>
-          '${ms ~/ 60000}:${(ms ~/ 1000 % 60).toString().padLeft(2, "0")}';
       return Row(
         children: [
           Expanded(

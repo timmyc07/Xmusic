@@ -7,6 +7,7 @@ import { DatabaseSync } from "node:sqlite";
 import { parseExport, resolveTrack, radio } from "./library.js";
 
 import { pastedPlaylist, importYoutube } from "./import.js";
+import * as accounts from "./accounts.js";
 const token = process.env.XMUSIC_TOKEN;
 if (!token) throw Error("缺少 XMUSIC_TOKEN");
 mkdirSync("data", { recursive: true });
@@ -32,16 +33,45 @@ const config = () => get("admin", "config") ?? { url: "", bitrate: 128 };
 function state() {
   const songs = Object.values(all("song")),
     mappings = all("match"),
-    onlineMappings = all("onlineMatch");
+    onlineMappings = all("onlineMatch"),
+    automatic = all("automatic");
   const playlists = Object.values(all("playlist")).map((p) => ({
     ...p,
     tracks: p.tracks.map((t) => ({
       ...t,
       ...resolveTrack(t, songs, mappings[t.key]),
-      online: onlineMappings[t.key] ?? null,
+      online:
+        onlineMappings[t.key] ??
+        (mappings[t.key] ? null : automatic[t.key]?.song) ??
+        null,
+      suggestions: automatic[t.key]?.choices ?? [],
+      checked: automatic[t.key]?.complete === true,
     })),
   }));
   return { songs, playlists, feedback: all("feedback"), config: config() };
+}
+function validateOnline(s) {
+  if (
+    !s ||
+    typeof s.id !== "string" ||
+    !s.id.startsWith("online:") ||
+    typeof s.title !== "string" ||
+    typeof s.artist !== "string"
+  )
+    throw Error("線上曲目格式錯誤");
+  const url = new URL(s.url);
+  const allowed =
+    url.hostname.endsWith(".storage.jamendo.com") ||
+    url.hostname === "upload.wikimedia.org" ||
+    (url.hostname === "archive.org" && url.pathname.startsWith("/download/"));
+  if (
+    url.protocol !== "https:" ||
+    !allowed ||
+    url.port ||
+    url.username ||
+    url.password
+  )
+    throw Error("請從線上搜尋結果選擇曲目");
 }
 function transaction(fn) {
   db.exec("BEGIN");
@@ -125,9 +155,30 @@ const digest = (value) => createHash("sha256").update(value).digest();
 const authorized = digest("Bearer " + token);
 export function listen(port = 8731) {
   return createServer(async (req, res) => {
+    const url = new URL(req.url, "http://localhost");
+    if (
+      req.method === "GET" &&
+      ["/oauth/callback/spotify", "/oauth/callback/youtube"].includes(
+        url.pathname,
+      )
+    ) {
+      try {
+        await accounts.callback(
+          url.pathname.split("/").pop(),
+          url.searchParams,
+        );
+        res.writeHead(200, {
+          "Content-Type": "text/plain; charset=utf-8",
+          "Cache-Control": "no-store",
+          "Referrer-Policy": "no-referrer",
+        });
+        return res.end("已連接來源帳號，請返回 Xmusic 選歌單。");
+      } catch (e) {
+        return json(res, 400, { error: e.message });
+      }
+    }
     if (!timingSafeEqual(authorized, digest(req.headers.authorization ?? "")))
       return json(res, 401, { error: "連線金鑰無效" });
-    const url = new URL(req.url, "http://localhost");
     try {
       if (req.method === "GET" && url.pathname === "/state")
         return json(res, 200, state());
@@ -172,6 +223,40 @@ export function listen(port = 8731) {
       }
       const b = JSON.parse(Buffer.concat(chunks).toString() || "{}");
       switch (url.pathname) {
+        case "/admin/account":
+          save(
+            "secret",
+            "oauth:" + b.provider,
+            accounts.settings(b.provider, b.id, b.secret),
+          );
+          break;
+        case "/account/login":
+          return json(
+            res,
+            200,
+            accounts.begin(
+              b.provider,
+              get("secret", "oauth:" + b.provider),
+              b.redirect,
+            ),
+          );
+        case "/account/lists":
+          return json(
+            res,
+            200,
+            await accounts.playlists(accounts.session(b.ticket)),
+          );
+        case "/account/close":
+          accounts.closeSession(b.ticket);
+          break;
+        case "/account/import": {
+          const list = await accounts.readPlaylist(
+            accounts.session(b.ticket),
+            b.id,
+          );
+          save("playlist", list.id, list);
+          return json(res, 200, { id: list.id });
+        }
         case "/admin": {
           const parsed = new URL(b.url);
           if (
@@ -207,35 +292,37 @@ export function listen(port = 8731) {
         case "/import": {
           const lists = parseExport(b.filename, b.content);
           transaction(() => lists.forEach((p) => save("playlist", p.id, p)));
+          return json(res, 200, { ids: lists.map((p) => p.id) });
+        }
+        case "/match/auto": {
+          const list = get("playlist", b.playlist);
+          if (
+            !list?.tracks.some((t) => t.key === b.key) ||
+            !Array.isArray(b.choices) ||
+            b.choices.length > 50 ||
+            typeof b.complete !== "boolean"
+          )
+            throw Error("配對資料無效");
+          for (const song of b.choices) validateOnline(song);
+          if (b.selected && (b.choices.length !== 1 || !b.complete))
+            throw Error("錄音版本需要確認");
+          if (!get("match", b.key) && !get("onlineMatch", b.key))
+            save("automatic", b.key, {
+              song: b.selected ? b.choices[0] : null,
+              choices: b.selected ? [] : b.choices,
+              complete: b.complete,
+            });
           break;
         }
         case "/match/online": {
           const s = b.song;
+          validateOnline(s);
           if (
-            !s ||
-            typeof s.id !== "string" ||
-            !s.id.startsWith("online:") ||
-            typeof s.title !== "string" ||
-            typeof s.artist !== "string"
-          )
-            throw Error("線上曲目格式錯誤");
-          const url = new URL(s.url);
-          const allowed =
-            url.hostname.endsWith(".storage.jamendo.com") ||
-            url.hostname === "upload.wikimedia.org" ||
-            (url.hostname === "archive.org" &&
-              url.pathname.startsWith("/download/"));
-          if (
-            url.protocol !== "https:" ||
-            !allowed ||
-            url.port ||
-            url.username ||
-            url.password ||
             !Object.values(all("playlist")).some((p) =>
               p.tracks.some((t) => t.key === b.key),
             )
           )
-            throw Error("請從線上搜尋結果選擇曲目");
+            throw Error("找不到曲目");
           save("onlineMatch", b.key, s);
           break;
         }

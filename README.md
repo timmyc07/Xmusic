@@ -9,6 +9,15 @@
 3. 在專案根目錄執行 `npm start`。服務監聽 `127.0.0.1:8731`，歌單與喜好保存在 `data/xmusic.sqlite`。跨裝置請透過自己的 HTTPS 反向代理連至此服務，三端使用同一個網址與金鑰。金鑰的持有者可管理整個私人曲庫。
 4. 在 App 的「管理」輸入服務網址與金鑰，點「儲存並連線」。有私人音檔時，輸入從伺服器可到達的 Navidrome 網址，點「儲存並掃描曲庫」。手機可開啟本機省流模式。新增音檔後再次掃描。
 
+## 從帳號匯入歌單
+
+先在管理頁連上 Xmusic 私人服務，再點「設定來源帳號登入」。每個來源只需設定一次。將畫面顯示的回呼網址完整登記到來源平台。Windows 本機服務使用 127.0.0.1；跨裝置使用瀏覽器能開啟的同一個 HTTPS 服務網址。
+
+- Spotify：在 [Spotify Developer Dashboard](https://developer.spotify.com/dashboard) 建立 Web API 應用程式，登記回呼網址，將 Client ID 填入管理頁。開發模式需要開發者 Premium 帳號並登記測試使用者。可選自己的歌單、可讀取的協作歌單及「喜歡的歌曲」。[Spotify Web API v1 歌單權限](https://developer.spotify.com/documentation/web-api/reference/get-playlists-items)
+- YouTube / YouTube Music：在 Google Cloud 啟用 YouTube Data API v3，設定 OAuth 同意畫面與測試使用者，建立「網頁應用程式」OAuth 用戶端。將 Client ID 與 Client Secret 填入管理頁。公開歌單匯入用的 API key 與帳號登入各自設定。[Google OAuth 網頁流程](https://developers.google.com/identity/protocols/oauth2/web-server) · [YouTube Data API v3 帳號歌單](https://developers.google.com/youtube/v3/docs/playlists/list)
+
+在「歌單 → 從帳號匯入」選來源，在系統瀏覽器授權後回到 Xmusic，選一份歌單。登入授權限此次匯入，服務最多暫存 15 分鐘。YouTube 列出 API 可讀取的個人歌單及喜歡的影片。匯入保留曲序及重複項，並自動檢查私人曲庫和可播放的線上錄音。點「點選版本」確認有疑義的曲目；已選版本會保留。App 關閉後可回到歌單按「繼續配對」。
+
 ## 使用播放器
 
 - **歌單**支援解壓縮後的 Spotify 個人資料 `Playlist*.json`、[Exportify](https://github.com/watsonbox/exportify) 匯出的 Spotify 歌單 CSV 及 Google Takeout「YouTube 和 YouTube Music」內含 `Video ID` 欄的各歌單 CSV。選擇單一歌單的影片清單。若 Takeout 只含 ID，點「前往原平台」辨識歌曲，再用「配對音源」搜尋私人曲庫。登入者的 LM 收藏網址本身不包含歌單資料。
