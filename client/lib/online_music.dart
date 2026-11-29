@@ -55,9 +55,14 @@ class _OnlineMusicState extends State<OnlineMusicPage> {
           '${Platform.environment["LOCALAPPDATA"]}/Xmusic/WebView',
         );
         await dir.create(recursive: true);
-        environment = await WebViewEnvironment.create(
+        final created = await WebViewEnvironment.create(
           settings: WebViewEnvironmentSettings(userDataFolder: dir.path),
         );
+        if (!mounted) {
+          await created.dispose();
+          return;
+        }
+        environment = created;
       }
       if (mounted) setState(() => ready = true);
     } catch (e) {
@@ -172,6 +177,7 @@ class _OnlineMusicState extends State<OnlineMusicPage> {
                       ),
                       initialSettings: InAppWebViewSettings(
                         allowsInlineMediaPlayback: true,
+                        javaScriptBridgeEnabled: false,
                         allowFileAccess: false,
                         allowContentAccess: false,
                         useShouldOverrideUrlLoading: true,
