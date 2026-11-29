@@ -4,17 +4,17 @@
 
 ## 啟動私人服務
 
-1. 準備 Node.js 24.22 或以上版本與可連線的 Navidrome，將音樂檔放入 Navidrome 的音樂資料夾並完成掃描。
-2. 複製 `.env.example` 為 `.env`。填入專用的隨機連線金鑰及 Navidrome 使用者名稱、密碼。可以用 `node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"` 產生金鑰。
+1. 線上搜尋與播放可直接使用。要儲存、匯入與同步歌單，請準備 Node.js 24.22 或以上版本。要串流自己的音檔，再安裝 Navidrome。
+2. 複製 `.env.example` 為 `.env`。填入專用的隨機連線金鑰 XMUSIC_TOKEN。使用 Navidrome 時再填它的使用者名稱及密碼。可以用 `node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"` 產生金鑰。
 3. 在專案根目錄執行 `npm start`。服務監聽 `127.0.0.1:8731`，歌單與喜好保存在 `data/xmusic.sqlite`。跨裝置請透過自己的 HTTPS 反向代理連至此服務，三端使用同一個網址與金鑰。金鑰的持有者可管理整個私人曲庫。
-4. 在 App 的「管理」輸入服務網址與金鑰，點「儲存並連線」。輸入從伺服器可到達的 Navidrome 網址，點「儲存並掃描曲庫」。手機可開啟本機省流模式。新增音檔後再次掃描。
+4. 在 App 的「管理」輸入服務網址與金鑰，點「儲存並連線」。有私人音檔時，輸入從伺服器可到達的 Navidrome 網址，點「儲存並掃描曲庫」。手機可開啟本機省流模式。新增音檔後再次掃描。
 
 ## 使用播放器
 
 - **歌單**支援解壓縮後的 Spotify 個人資料 `Playlist*.json`、[Exportify](https://github.com/watsonbox/exportify) 匯出的 Spotify 歌單 CSV 及 Google Takeout「YouTube 和 YouTube Music」內含 `Video ID` 欄的各歌單 CSV。選擇單一歌單的影片清單。若 Takeout 只含 ID，點「前往原平台」辨識歌曲，再用「配對音源」搜尋私人曲庫。登入者的 LM 收藏網址本身不包含歌單資料。
 - **貼上歌單**可輸入名稱並貼入多行曲目，每行用「歌手 - 歌名」或單獨歌名。公開 YouTube 或 YouTube Music 歌單可直接貼網址，先在管理頁設定 [YouTube Data API v3](https://developers.google.com/youtube/v3/docs/playlistItems/list) 金鑰。匯入後，在曲目選單點「搜尋線上版本」，先試聽，再點「使用這個版本」儲存。相同名稱的文字清單或相同 YouTube 歌單網址重匯時會更新原歌單。
 - **重匯**沿用相同檔名及歌單名稱，會以匯出順序更新曲目，保留相同來源 ID 的手動配對。要保留獨立編輯的版本可另建私人歌單。
-- **曲庫**搜尋歌名和歌手。歌曲選單可收藏、加入歌單或開電台。在搜尋欄輸入歌名或歌手，按 Enter 或「搜尋線上曲庫」。Xmusic 同時搜尋 Jamendo 的獨立音樂、Wikimedia Commons 的開放錄音，以及 Live Music Archive 的現場演出。結果交錯排列並標示來源，每個完整 MP3 都先檢查連線。點歌曲即可播放並接續後面的結果，無需本機檔案或私人伺服器。曲目旁的資訊按鈕可查看作者、作品來源與 CC 授權。底部播放列可展開佇列與進度控制。
+- **曲庫**搜尋歌名和歌手。歌曲選單可收藏、加入歌單或開電台。在搜尋欄輸入歌名或歌手，按 Enter 或「搜尋線上曲庫」。Xmusic 同時搜尋 Jamendo 的獨立音樂、Wikimedia Commons 的開放錄音，以及 Live Music Archive 的現場演出。結果交錯排列並標示來源，每個完整 MP3 都先檢查連線。點歌曲即可播放並接續後面的結果，無需本機檔案或私人伺服器。曲目旁的資訊按鈕可查看作者、作品來源與使用條件。底部播放列可展開佇列與進度控制。
 - **驗收**先記下每份歌單的總數、可播放、待確認和缺音源數，抽查原版與現場版。用同一歌單在 Android 鎖屏播放 30 分鐘，測試耳機按鍵、來電、換曲；桌面測試最小化與系統媒體鍵。選十首種子歌，比較各十首續播的願聽比例與錯版數，一週後再評一次。
 
 ## 建置與測試
@@ -32,6 +32,6 @@ flutter build macos
 flutter build apk
 ```
 
-Windows 建置使用 Visual Studio C++ 桌面工具鏈、NuGet、Rust 與 Flutter 外掛連結支援。macOS 建置使用 Xcode。Android 背景播放採用 Media3 1.11.1。後端使用 OpenSubsonic 的 search3 與 stream，直接回傳音源，支援 Range 請求。
+Windows 建置使用 Visual Studio C++ 桌面工具鏈、NuGet、Rust 與 Flutter 外掛連結支援。macOS 建置使用 Xcode。Windows 串流採用 [just_audio_media_kit 2.1.0](https://pub.dev/packages/just_audio_media_kit/versions/2.1.0)。Android 背景播放採用 Media3 1.11.1。後端使用 OpenSubsonic 的 search3 與 stream，直接回傳音源，支援 Range 請求。
 
 [Flutter 桌面建置](https://docs.flutter.dev/platform-integration/desktop) · [OpenSubsonic search3](https://opensubsonic.netlify.app/docs/endpoints/search3/) · [Media3 背景服務](https://developer.android.com/media/media3/session/background-playback)
