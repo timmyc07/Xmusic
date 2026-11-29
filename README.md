@@ -20,6 +20,8 @@
 
 ## 使用播放器
 
+在搜尋結果點「⋮ → 加入歌單」即可儲存目前這個錄音，也可以當場建立新歌單。點「加入播放佇列」會把歌曲排到最後；佇列空白時會直接播放。打開佇列點任一首，即可從那首繼續。歌單保存在已連線的 Xmusic 服務，佇列屬於目前裝置。
+
 - **歌單**支援解壓縮後的 Spotify 個人資料 `Playlist*.json`、[Exportify](https://github.com/watsonbox/exportify) 匯出的 Spotify 歌單 CSV 及 Google Takeout「YouTube 和 YouTube Music」內含 `Video ID` 欄的各歌單 CSV。選擇單一歌單的影片清單。若 Takeout 只含 ID，點「前往原平台」辨識歌曲，再用「配對音源」搜尋私人曲庫。登入者的 LM 收藏網址本身不包含歌單資料。
 - **貼上歌單**可輸入名稱並貼入多行曲目，每行用「歌手 - 歌名」或單獨歌名。公開 YouTube 或 YouTube Music 歌單可直接貼網址，先在管理頁設定 [YouTube Data API v3](https://developers.google.com/youtube/v3/docs/playlistItems/list) 金鑰。匯入後，在曲目選單點「搜尋線上版本」，先試聽，再點「使用這個版本」儲存。相同名稱的文字清單或相同 YouTube 歌單網址重匯時會更新原歌單。
 - **重匯**沿用相同檔名及歌單名稱，會以匯出順序更新曲目，保留相同來源 ID 的手動配對。要保留獨立編輯的版本可另建私人歌單。

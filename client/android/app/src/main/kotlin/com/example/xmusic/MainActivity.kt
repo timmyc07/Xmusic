@@ -28,17 +28,25 @@ class MainActivity : FlutterActivity() {
                 try {
                     val p = future.get()
                     when(call.method) {
-                        "load" -> {
+                        "load", "append" -> {
                             val token = call.argument<String>("token")
 
                             val tracks = call.argument<List<Map<String,String>>>("tracks")!!
-                            PlaybackService.authorization = if (token == null) emptyMap() else tracks
+                            val headers = if (token == null) emptyMap() else tracks
                                 .filterNot { it.getValue("id").startsWith("online:") }
                                 .associate { it.getValue("url") to "Bearer $token" }
-                            p.setMediaItems(tracks.map { t -> MediaItem.Builder().setUri(t.getValue("url")).setMediaId(t.getValue("id"))
-                                .setMediaMetadata(MediaMetadata.Builder().setTitle(t["title"]).setArtist(t["artist"]).build()).build() })
-                            p.prepare(); p.play()
+                            val items = tracks.map { t -> MediaItem.Builder().setUri(t.getValue("url")).setMediaId(t.getValue("id"))
+                                .setMediaMetadata(MediaMetadata.Builder().setTitle(t["title"]).setArtist(t["artist"]).build()).build() }
+                            if (call.method == "append") {
+                                PlaybackService.authorization = PlaybackService.authorization + headers
+                                p.addMediaItems(items)
+                            } else {
+                                PlaybackService.authorization = headers
+                                p.setMediaItems(items)
+                                p.prepare(); p.play()
+                            }
                         }
+                        "jump" -> { p.seekToDefaultPosition(call.argument<Int>("index")!!); p.play() }
                         "toggle" -> when {
                             p.playbackState == Player.STATE_ENDED -> { p.seekToDefaultPosition(0); p.play() }
                             p.playWhenReady -> p.pause()

@@ -67,7 +67,17 @@ class Playback {
     }
   }
 
-  Future<void> load(List<RowData> songs, String? token) async {
+  Future<void> _queueEdit = Future.value();
+  Future<void> _edit(Future<void> Function() action) {
+    final next = _queueEdit.then((_) => action());
+    _queueEdit = next.then<void>((_) {}, onError: (Object _, StackTrace _) {});
+    return next;
+  }
+
+  Future<void> load(List<RowData> songs, String? token) =>
+      _edit(() => _load(songs, token));
+
+  Future<void> _load(List<RowData> songs, String? token) async {
     if (songs.isEmpty) return;
     if (Platform.isAndroid) {
       await channel.invokeMethod('load', {
@@ -86,18 +96,47 @@ class Playback {
     }
     final p = desktop!;
     queue = songs;
-    await p.setAudioSources([
-      for (final s in songs)
-        AudioSource.uri(
-          Uri.parse(s['url']),
-          headers: s['source'] == 'Wikimedia Commons'
-              ? {'User-Agent': xmusicUserAgent}
-              : token == null || s['id'].toString().startsWith('online:')
-              ? null
-              : {'Authorization': 'Bearer $token'},
-        ),
-    ]);
+    await p.setAudioSources([for (final s in songs) source(s, token)]);
     unawaited(p.play());
+  }
+
+  AudioSource source(RowData s, String? token) => AudioSource.uri(
+    Uri.parse(s['url']),
+    headers: s['source'] == 'Wikimedia Commons'
+        ? {'User-Agent': xmusicUserAgent}
+        : token == null || s['id'].toString().startsWith('online:')
+        ? null
+        : {'Authorization': 'Bearer $token'},
+  );
+
+  Future<void> append(RowData song, String? token) => _edit(() async {
+    if (queue.isEmpty) {
+      await _load([song], token);
+      return;
+    }
+    if (Platform.isAndroid) {
+      await channel.invokeMethod("append", {
+        "tracks": [
+          {
+            for (final k in ["url", "title", "artist", "id"])
+              k: song[k]?.toString() ?? "",
+          },
+        ],
+        "token": token,
+      });
+    } else {
+      await desktop!.addAudioSource(source(song, token));
+    }
+    queue = [...queue, song];
+  });
+
+  Future<void> jump(int index) async {
+    if (Platform.isAndroid) {
+      await channel.invokeMethod("jump", {"index": index});
+    } else {
+      await desktop!.seek(Duration.zero, index: index);
+      unawaited(desktop!.play());
+    }
   }
 
   Future<void> command(String name, [int? ms]) async {

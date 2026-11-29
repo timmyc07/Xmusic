@@ -83,6 +83,16 @@ function transaction(fn) {
     throw e;
   }
 }
+function appendSong(playlist, body) {
+  const online = body.online != null;
+  const song = online ? body.online : get("song", body.song);
+  if (online) validateOnline(song);
+  if (!song) throw Error("找不到歌曲");
+  const key = online ? song.id : "nav:" + song.id;
+  playlist.tracks.push({ key, title: song.title, artist: song.artist });
+  save(online ? "onlineMatch" : "match", key, online ? song : song.id);
+  save("playlist", playlist.id, playlist);
+}
 function upstream(endpoint, params) {
   const { url } = config();
   const { NAVIDROME_USER: u, NAVIDROME_PASSWORD: password } = process.env;
@@ -346,14 +356,7 @@ export function listen(port = 8731) {
           const p = get("playlist", b.playlist);
           if (!p) throw Error("找不到歌單");
           if (b.action === "append") {
-            const s = get("song", b.song);
-            if (!s) throw Error("找不到歌曲");
-            const t = { key: "nav:" + s.id, title: s.title, artist: s.artist };
-            p.tracks.push(t);
-            transaction(() => {
-              save("match", t.key, s.id);
-              save("playlist", p.id, p);
-            });
+            transaction(() => appendSong(p, b));
           } else if (b.action === "remove") {
             if (p.tracks[b.index]?.key !== b.key || !Number.isInteger(b.index))
               throw Error("歌單有更新，請重新整理");
@@ -366,7 +369,10 @@ export function listen(port = 8731) {
           if (typeof b.name !== "string" || !b.name.trim())
             throw Error("請輸入歌單名稱");
           const id = "private:" + randomBytes(12).toString("hex");
-          save("playlist", id, { id, name: b.name.trim(), tracks: [] });
+          const playlist = { id, name: b.name.trim(), tracks: [] };
+          if (b.song != null || b.online != null)
+            transaction(() => appendSong(playlist, b));
+          else save("playlist", id, playlist);
           break;
         }
         case "/feedback": {

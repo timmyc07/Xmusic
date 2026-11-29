@@ -235,23 +235,62 @@ class _LibraryPageState extends State<LibraryPage> {
     polling = false;
   }
 
+  RowData playableTrack(RowData s) => {
+    ...s,
+    'url': s['id'].toString().startsWith('online:')
+        ? s['url']
+        : api.endpoint('/stream', {
+            'id': s['id'],
+            'quality': saver ? 'mobile' : 'original',
+          }).toString(),
+  };
+
+  Future<void> enqueue(RowData s) async {
+    await player.append(playableTrack(s), api.token);
+    await poll();
+    notice('已加入播放佇列');
+  }
+
+  Future<void> saveSong(RowData song) async {
+    if (state.isEmpty) {
+      navigate(3);
+      notice('請先連接 Xmusic 服務以儲存歌單');
+      return;
+    }
+    final pick = await choose('加入歌單', [
+      {'name': '＋ 建立新歌單'},
+      ...lists,
+    ], field: 'name');
+    if (pick == null) return;
+    final payload = <String, dynamic>{
+      if (song['id'].toString().startsWith('online:'))
+        'online': song
+      else
+        'song': song['id'],
+    };
+    String name;
+    if (pick['id'] == null) {
+      final entered = await input('新歌單名稱');
+      if (entered == null || entered.trim().isEmpty) return;
+      name = entered.trim();
+      await mutate('/create', {...payload, 'name': name});
+    } else {
+      name = pick['name'];
+      await mutate('/edit', {
+        ...payload,
+        'action': 'append',
+        'playlist': pick['id'],
+      });
+    }
+    notice('已加入「$name」');
+  }
+
   Future<void> play(List<RowData> items) async {
     if (items.isEmpty) {
       notice('這份歌單還沒有配對到音源');
       return;
     }
-    final tracks = [
-      for (final s in items)
-        {
-          ...s,
-          'url': s['id'].toString().startsWith('online:')
-              ? s['url']
-              : api.endpoint('/stream', {
-                  'id': s['id'],
-                  'quality': saver ? 'mobile' : 'original',
-                }).toString(),
-        },
-    ];
+    final tracks = items.map(playableTrack).toList();
     await player.load(tracks, api.token);
     await poll();
   }
@@ -610,14 +649,9 @@ class _LibraryPageState extends State<LibraryPage> {
               if (byId[i] != null) byId[i]!,
           ]);
         } else if (action == 'add') {
-          final p = await choose('加入歌單', lists, field: 'name');
-          if (p != null) {
-            await mutate('/edit', {
-              'action': 'append',
-              'playlist': p['id'],
-              'song': id,
-            });
-          }
+          await saveSong(s);
+        } else if (action == 'queue') {
+          await enqueue(s);
         } else {
           await mutate('/feedback', {
             'event': action,
@@ -631,6 +665,7 @@ class _LibraryPageState extends State<LibraryPage> {
           value: 'like',
           child: Text(prefs[s['id']]?['like'] == true ? '取消收藏' : '收藏'),
         ),
+        const PopupMenuItem(value: 'queue', child: Text('加入播放佇列')),
         const PopupMenuItem(value: 'radio', child: Text('從這首歌開電台')),
         const PopupMenuItem(value: 'add', child: Text('加入歌單')),
         PopupMenuItem(
@@ -714,13 +749,11 @@ class _LibraryPageState extends State<LibraryPage> {
           if (onlineError != null) Text(onlineError!),
           if (!finding && searched && results.isEmpty && onlineError == null)
             const ListTile(title: Text('沒有找到可完整播放的歌曲')),
-          for (int i = 0; i < results.length; i++)
+          for (final (i, song) in results.indexed)
             ListTile(
               leading: const Icon(Icons.play_circle_outline),
-              title: Text(results[i]['title']),
-              subtitle: Text(
-                '${results[i]['artist']} · ${results[i]["source"]}',
-              ),
+              title: Text(song['title']),
+              subtitle: Text('${song['artist']} · ${song["source"]}'),
               onTap: () => run(() async {
                 await player.load(results.sublist(i), null);
                 await poll();
@@ -736,7 +769,7 @@ class _LibraryPageState extends State<LibraryPage> {
                         final target = pairing!, list = pairingPlaylist;
                         await mutate('/match/online', {
                           'key': target['key'],
-                          'song': results[i],
+                          'song': song,
                         });
                         if (mounted) {
                           setState(() {
@@ -748,10 +781,18 @@ class _LibraryPageState extends State<LibraryPage> {
                         }
                       }),
                     ),
-                  IconButton(
-                    tooltip: '來源與授權',
-                    icon: const Icon(Icons.info_outline),
-                    onPressed: () => showCredits(results[i]),
+                  PopupMenuButton<String>(
+                    tooltip: '歌曲選項',
+                    onSelected: (action) => run(() async {
+                      if (action == 'queue') await enqueue(song);
+                      if (action == 'save') await saveSong(song);
+                      if (action == 'info') showCredits(song);
+                    }),
+                    itemBuilder: (_) => const [
+                      PopupMenuItem(value: 'queue', child: Text('加入播放佇列')),
+                      PopupMenuItem(value: 'save', child: Text('加入歌單')),
+                      PopupMenuItem(value: 'info', child: Text('來源與授權')),
+                    ],
                   ),
                 ],
               ),
@@ -1166,8 +1207,13 @@ class _LibraryPageState extends State<LibraryPage> {
           Expanded(
             child: ListView(
               children: [
-                for (final s in player.queue)
+                for (final (i, s) in player.queue.indexed)
                   ListTile(
+                    selected: status["index"] == i,
+                    onTap: () => run(() async {
+                      await player.jump(i);
+                      await poll();
+                    }),
                     title: Text(s['title']),
                     subtitle: Text(s['artist'] ?? ''),
                   ),
@@ -1328,6 +1374,10 @@ class _LibraryPageState extends State<LibraryPage> {
                     itemBuilder: (_, i) {
                       final t = player.queue[i];
                       return ListTile(
+                        onTap: () => run(() async {
+                          await player.jump(i);
+                          await poll();
+                        }),
                         leading: Icon(
                           status['index'] == i
                               ? Icons.graphic_eq

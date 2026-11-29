@@ -131,4 +131,15 @@ test("two clients share imported playlists, manual matches and feedback; stream 
   });
   assert.equal(stream.status, 206);
   assert.equal(await stream.text(), "ab");
+  await post("/create", { name: "Discoveries", online: song });
+  const saved = async () =>
+    (await (await fetch(base + "/state", { headers })).json()).playlists.find(
+      (p) => p.name === "Discoveries",
+    );
+  const created = await saved();
+  assert.deepEqual(created.tracks[0].online, song);
+  await post("/edit", { playlist: created.id, action: "append", song: "one" });
+  assert.equal((await saved()).tracks[1].song, "one");
+  await post("/edit", { playlist: created.id, action: "append", online: song });
+  assert.equal((await saved()).tracks[2].online.url, song.url);
 });
