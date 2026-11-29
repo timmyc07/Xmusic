@@ -5,7 +5,7 @@
 list(APPEND FLUTTER_PLUGIN_LIST
   file_selector_windows
   flutter_secure_storage_windows
-  just_audio_windows
+  media_kit_libs_windows_audio
   url_launcher_windows
 )
 

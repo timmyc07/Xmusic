@@ -71,8 +71,30 @@ export function parseExport(filename, content) {
     });
   }
   const [header = [], ...rows] = csv(text);
+  if (header.includes("Track URI") && header.includes("Track Name")) {
+    const name = basename(filename, extname(filename));
+    const tracks = rows
+      .filter((row) => row.some(Boolean))
+      .map((row) => {
+        const value = (column) => row[header.indexOf(column)]?.trim();
+        const key = value("Track URI"),
+          title = value("Track Name");
+        if (!key || !title) throw Error("Spotify CSV 缺少曲目識別碼或歌名");
+        return {
+          key,
+          title,
+          artist: value("Artist Name(s)") ?? "",
+          duration: Number(value("Track Duration (ms)")) / 1000 || null,
+          isrc: value("ISRC"),
+          url: /^spotify:track:[a-zA-Z0-9]+$/.test(key)
+            ? "https://open.spotify.com/track/" + key.split(":")[2]
+            : null,
+        };
+      });
+    return [{ id: "exportify:" + name, name, tracks }];
+  }
   const idColumn = header.indexOf("Video ID");
-  if (idColumn < 0) throw Error("請選擇含 Video ID 的 Takeout 歌單 CSV");
+  if (idColumn < 0) throw Error("請選擇含 Video ID 的 Takeout CSV 或 Spotify Exportify 歌單 CSV");
   const name = basename(filename, extname(filename)).replace(/-videos$/i, "");
   return [
     {

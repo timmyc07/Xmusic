@@ -64,6 +64,8 @@ class _LibraryPageState extends State<LibraryPage> {
   List<RowData> results = [];
   bool finding = false, searched = false;
   String? onlineError;
+  RowData? pairing;
+  String? pairingPlaylist;
   int searchRevision = 0;
 
   void changeQuery(String value) => setState(() {
@@ -90,7 +92,19 @@ class _LibraryPageState extends State<LibraryPage> {
       onlineError = null;
     });
     try {
-      final found = await catalog.search(term);
+      final found = await catalog.search(
+        term,
+        onResults: (rows) {
+          if (mounted && revision == searchRevision) {
+            setState(() => results = rows);
+          }
+        },
+        onFailure: (reason) {
+          if (mounted && revision == searchRevision) {
+            setState(() => onlineError = [?onlineError, reason].join('\n'));
+          }
+        },
+      );
       if (mounted && revision == searchRevision) {
         setState(() => results = found);
       }
@@ -116,6 +130,8 @@ class _LibraryPageState extends State<LibraryPage> {
     Icons.tune_rounded,
   ];
   void navigate(int index) => setState(() {
+    pairing = null;
+    pairingPlaylist = null;
     page = index;
     full = false;
     selected = null;
@@ -227,10 +243,12 @@ class _LibraryPageState extends State<LibraryPage> {
       for (final s in items)
         {
           ...s,
-          'url': api.endpoint('/stream', {
-            'id': s['id'],
-            'quality': saver ? 'mobile' : 'original',
-          }).toString(),
+          'url': s['id'].toString().startsWith('online:')
+              ? s['url']
+              : api.endpoint('/stream', {
+                  'id': s['id'],
+                  'quality': saver ? 'mobile' : 'original',
+                }).toString(),
         },
     ];
     await player.load(tracks, api.token);
@@ -311,6 +329,62 @@ class _LibraryPageState extends State<LibraryPage> {
         ),
       ),
     );
+  }
+
+  Future<void> pastePlaylist() async {
+    String name = '', content = '';
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('貼上歌單'),
+        content: SizedBox(
+          width: 480,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  decoration: const InputDecoration(labelText: '歌單名稱（貼曲目時必填）'),
+                  onChanged: (s) => name = s,
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  minLines: 4,
+                  maxLines: 8,
+                  decoration: const InputDecoration(
+                    labelText: '公開 YouTube 歌單連結，或每行一首歌',
+                    hintText: '歌手 - 歌名',
+                  ),
+                  onChanged: (s) => content = s,
+                ),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(c, false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(c, true),
+            child: const Text('匯入'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    final imported = await api.request('/import/paste', {
+      'name': name,
+      'content': content,
+    });
+    await refresh();
+    if (mounted) {
+      setState(() {
+        selected = imported['id'];
+        message = '已匯入 ${imported["count"]} 首';
+      });
+    }
   }
 
   Future<void> importPlaylist() async {
@@ -449,6 +523,17 @@ class _LibraryPageState extends State<LibraryPage> {
               ),
             ],
           ),
+          if (pairing != null)
+            ListTile(
+              title: Text('為「${pairing!["title"]}」選擇錄音'),
+              trailing: TextButton(
+                onPressed: () => setState(() {
+                  pairing = null;
+                  pairingPlaylist = null;
+                }),
+                child: const Text('取消配對'),
+              ),
+            ),
           if (finding) const LinearProgressIndicator(),
           if (onlineError != null) Text(onlineError!),
           if (!finding && searched && results.isEmpty && onlineError == null)
@@ -457,15 +542,42 @@ class _LibraryPageState extends State<LibraryPage> {
             ListTile(
               leading: const Icon(Icons.play_circle_outline),
               title: Text(results[i]['title']),
-              subtitle: Text('${results[i]['artist']} · Jamendo'),
+              subtitle: Text(
+                '${results[i]['artist']} · ${results[i]["source"]}',
+              ),
               onTap: () => run(() async {
                 await player.load(results.sublist(i), null);
                 await poll();
               }),
-              trailing: IconButton(
-                tooltip: '來源與授權',
-                icon: const Icon(Icons.info_outline),
-                onPressed: () => showCredits(results[i]),
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (pairing != null)
+                    IconButton(
+                      tooltip: '使用這個版本',
+                      icon: const Icon(Icons.playlist_add_check),
+                      onPressed: () => run(() async {
+                        final target = pairing!, list = pairingPlaylist;
+                        await mutate('/match/online', {
+                          'key': target['key'],
+                          'song': results[i],
+                        });
+                        if (mounted) {
+                          setState(() {
+                            pairing = null;
+                            pairingPlaylist = null;
+                            page = 1;
+                            selected = list;
+                          });
+                        }
+                      }),
+                    ),
+                  IconButton(
+                    tooltip: '來源與授權',
+                    icon: const Icon(Icons.info_outline),
+                    onPressed: () => showCredits(results[i]),
+                  ),
+                ],
               ),
             ),
           if (items.isNotEmpty) ...[
@@ -527,9 +639,13 @@ class _LibraryPageState extends State<LibraryPage> {
             spacing: 8,
             children: [
               FilledButton.icon(
-                onPressed: () => run(importPlaylist),
+                onPressed: () => run(pastePlaylist),
                 icon: const Icon(Icons.file_upload_outlined),
-                label: const Text('匯入歌單'),
+                label: const Text('貼上歌單'),
+              ),
+              OutlinedButton(
+                onPressed: () => run(importPlaylist),
+                child: const Text('從檔案匯入'),
               ),
               OutlinedButton(
                 onPressed: () => run(() async {
@@ -553,10 +669,18 @@ class _LibraryPageState extends State<LibraryPage> {
     final byId = {for (final s in songs) s['id']: s};
     final ready = [
       for (final t in tracks)
-        if (byId[t['song']] != null) byId[t['song']]!,
+        if (t['online'] != null)
+          Map<String, dynamic>.from(t['online'])
+        else if (byId[t['song']] != null)
+          byId[t['song']]!,
     ];
     final review = tracks
-        .where((t) => t['song'] == null && t['candidates'].isNotEmpty)
+        .where(
+          (t) =>
+              t['online'] == null &&
+              t['song'] == null &&
+              t['candidates'].isNotEmpty,
+        )
         .length;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -582,7 +706,8 @@ class _LibraryPageState extends State<LibraryPage> {
           child: ListView.builder(
             itemCount: tracks.length,
             itemBuilder: (_, i) {
-              final t = tracks[i], s = byId[t['song']];
+              final t = tracks[i];
+              final RowData? s = t['online'] ?? byId[t['song']];
               return ListTile(
                 title: Text(t['title']),
                 subtitle: Text(
@@ -593,7 +718,14 @@ class _LibraryPageState extends State<LibraryPage> {
                 onTap: s == null ? null : () => run(() => play([s])),
                 trailing: PopupMenuButton<String>(
                   onSelected: (a) => run(() async {
-                    if (a == 'source') {
+                    if (a == 'online') {
+                      pairing = t;
+                      pairingPlaylist = selected;
+                      final term = t['title'].toString();
+                      search.text = term;
+                      changeQuery(term);
+                      await findOnline();
+                    } else if (a == 'source') {
                       await external(Uri.parse(t['url']));
                     } else if (a == 'remove') {
                       await mutate('/edit', {
@@ -618,7 +750,8 @@ class _LibraryPageState extends State<LibraryPage> {
                     }
                   }),
                   itemBuilder: (_) => [
-                    const PopupMenuItem(value: 'match', child: Text('配對音源')),
+                    const PopupMenuItem(value: 'online', child: Text('搜尋線上版本')),
+                    const PopupMenuItem(value: 'match', child: Text('配對私人音源')),
                     if (t['url'] != null)
                       const PopupMenuItem(
                         value: 'source',
@@ -663,6 +796,39 @@ class _LibraryPageState extends State<LibraryPage> {
         ),
       ),
       if (state.isNotEmpty) ...[
+        TextButton(
+          onPressed: () => run(() async {
+            String key = "";
+            final ok = await showDialog<bool>(
+              context: context,
+              builder: (c) => AlertDialog(
+                title: const Text("YouTube Data API 金鑰"),
+                content: TextField(
+                  obscureText: true,
+                  onChanged: (s) => key = s,
+                  decoration: const InputDecoration(
+                    labelText: "用於匯入公開 YouTube 歌單",
+                  ),
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(c, false),
+                    child: const Text("取消"),
+                  ),
+                  FilledButton(
+                    onPressed: () => Navigator.pop(c, true),
+                    child: const Text("儲存"),
+                  ),
+                ],
+              ),
+            );
+            if (ok == true) {
+              await api.request("/admin/youtube-key", {"key": key});
+              notice("已儲存 YouTube 匯入金鑰");
+            }
+          }),
+          child: const Text("設定 YouTube 歌單匯入金鑰"),
+        ),
         const Divider(),
         TextField(
           controller: nav,

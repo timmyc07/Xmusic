@@ -1,6 +1,6 @@
 # Xmusic
 
-給 Windows、macOS、Android 的私人音樂播放器。從匯出的歌單找出自己曲庫已有的歌曲，選定音源後，三台裝置共用同一份歌單與喜好。
+給 Windows、macOS、Android 的私人音樂播放器。搜尋 Jamendo、Wikimedia Commons 與 Live Music Archive 可直接播放的錄音。連上 Xmusic 私人服務後，三台裝置可同步歌單與配對結果。
 
 ## 啟動私人服務
 
@@ -11,9 +11,10 @@
 
 ## 使用播放器
 
-- **歌單**支援解壓縮後的 Spotify 個人資料 `Playlist*.json` 及 Google Takeout「YouTube 和 YouTube Music」內含 `Video ID` 欄的各歌單 CSV。選擇單一歌單的影片清單。若 Takeout 只含 ID，點「前往原平台」辨識歌曲，再用「配對音源」搜尋私人曲庫。登入者的 LM 收藏網址本身不包含歌單資料。
+- **歌單**支援解壓縮後的 Spotify 個人資料 `Playlist*.json`、[Exportify](https://github.com/watsonbox/exportify) 匯出的 Spotify 歌單 CSV 及 Google Takeout「YouTube 和 YouTube Music」內含 `Video ID` 欄的各歌單 CSV。選擇單一歌單的影片清單。若 Takeout 只含 ID，點「前往原平台」辨識歌曲，再用「配對音源」搜尋私人曲庫。登入者的 LM 收藏網址本身不包含歌單資料。
+- **貼上歌單**可輸入名稱並貼入多行曲目，每行用「歌手 - 歌名」或單獨歌名。公開 YouTube 或 YouTube Music 歌單可直接貼網址，先在管理頁設定 [YouTube Data API v3](https://developers.google.com/youtube/v3/docs/playlistItems/list) 金鑰。匯入後，在曲目選單點「搜尋線上版本」，先試聽，再點「使用這個版本」儲存。相同名稱的文字清單或相同 YouTube 歌單網址重匯時會更新原歌單。
 - **重匯**沿用相同檔名及歌單名稱，會以匯出順序更新曲目，保留相同來源 ID 的手動配對。要保留獨立編輯的版本可另建私人歌單。
-- **曲庫**搜尋歌名和歌手。歌曲選單可收藏、加入歌單或開電台。在搜尋欄輸入歌名或歌手，按 Enter 或「搜尋線上曲庫」。Xmusic 透過 Openverse 搜尋 Jamendo 授權音樂，先檢查完整 MP3 的可用性，再顯示原生歌曲列。點歌曲即可播放並接續後面的結果，無需本機檔案或私人伺服器。曲目旁的資訊按鈕可查看作者、作品來源與 CC 授權。底部播放列可展開佇列與進度控制。
+- **曲庫**搜尋歌名和歌手。歌曲選單可收藏、加入歌單或開電台。在搜尋欄輸入歌名或歌手，按 Enter 或「搜尋線上曲庫」。Xmusic 同時搜尋 Jamendo 的獨立音樂、Wikimedia Commons 的開放錄音，以及 Live Music Archive 的現場演出。結果交錯排列並標示來源，每個完整 MP3 都先檢查連線。點歌曲即可播放並接續後面的結果，無需本機檔案或私人伺服器。曲目旁的資訊按鈕可查看作者、作品來源與 CC 授權。底部播放列可展開佇列與進度控制。
 - **驗收**先記下每份歌單的總數、可播放、待確認和缺音源數，抽查原版與現場版。用同一歌單在 Android 鎖屏播放 30 分鐘，測試耳機按鍵、來電、換曲；桌面測試最小化與系統媒體鍵。選十首種子歌，比較各十首續播的願聽比例與錯版數，一週後再評一次。
 
 ## 建置與測試

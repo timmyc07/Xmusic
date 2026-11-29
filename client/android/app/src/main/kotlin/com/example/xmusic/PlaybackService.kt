@@ -18,7 +18,8 @@ class PlaybackService : MediaSessionService() {
     }
     override fun onCreate() {
         super.onCreate()
-        val http = ResolvingDataSource.Factory(DefaultHttpDataSource.Factory()) { spec ->
+        val upstream = DefaultHttpDataSource.Factory().setUserAgent("Xmusic/0.1 (https://github.com/timmyc07/Xmusic)")
+        val http = ResolvingDataSource.Factory(upstream) { spec ->
             val header = authorization[spec.uri.toString()]
             if (header == null) spec else spec.withAdditionalHeaders(mapOf("Authorization" to header))
         }

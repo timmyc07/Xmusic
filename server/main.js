@@ -6,6 +6,7 @@ import { pipeline } from "node:stream/promises";
 import { DatabaseSync } from "node:sqlite";
 import { parseExport, resolveTrack, radio } from "./library.js";
 
+import { pastedPlaylist, importYoutube } from "./import.js";
 const token = process.env.XMUSIC_TOKEN;
 if (!token) throw Error("缺少 XMUSIC_TOKEN");
 mkdirSync("data", { recursive: true });
@@ -30,12 +31,14 @@ const all = (kind) =>
 const config = () => get("admin", "config") ?? { url: "", bitrate: 128 };
 function state() {
   const songs = Object.values(all("song")),
-    mappings = all("match");
+    mappings = all("match"),
+    onlineMappings = all("onlineMatch");
   const playlists = Object.values(all("playlist")).map((p) => ({
     ...p,
     tracks: p.tracks.map((t) => ({
       ...t,
       ...resolveTrack(t, songs, mappings[t.key]),
+      online: onlineMappings[t.key] ?? null,
     })),
   }));
   return { songs, playlists, feedback: all("feedback"), config: config() };
@@ -76,7 +79,7 @@ function upstream(endpoint, params) {
 }
 async function refresh() {
   const catalog = new Map();
-  for (let offset = 0; ;) {
+  for (let offset = 0; ; ) {
     const response = await fetch(
       upstream("search3", {
         query: "",
@@ -186,9 +189,54 @@ export function listen(port = 8731) {
         case "/refresh":
           await refresh();
           break;
+        case "/admin/youtube-key": {
+          if (typeof b.key !== "string" || !b.key.trim())
+            throw Error("請輸入 API 金鑰");
+          save("secret", "youtube", b.key.trim());
+          break;
+        }
+        case "/import/paste": {
+          const text = b.content?.trim();
+          if (!text) throw Error("請貼入歌曲或公開歌單連結");
+          const list = /^https?:\/\/\S+$/i.test(text)
+            ? await importYoutube(text, get("secret", "youtube"))
+            : pastedPlaylist(b.name, text);
+          save("playlist", list.id, list);
+          return json(res, 200, { id: list.id, count: list.tracks.length });
+        }
         case "/import": {
           const lists = parseExport(b.filename, b.content);
           transaction(() => lists.forEach((p) => save("playlist", p.id, p)));
+          break;
+        }
+        case "/match/online": {
+          const s = b.song;
+          if (
+            !s ||
+            typeof s.id !== "string" ||
+            !s.id.startsWith("online:") ||
+            typeof s.title !== "string" ||
+            typeof s.artist !== "string"
+          )
+            throw Error("線上曲目格式錯誤");
+          const url = new URL(s.url);
+          const allowed =
+            url.hostname.endsWith(".storage.jamendo.com") ||
+            url.hostname === "upload.wikimedia.org" ||
+            (url.hostname === "archive.org" &&
+              url.pathname.startsWith("/download/"));
+          if (
+            url.protocol !== "https:" ||
+            !allowed ||
+            url.port ||
+            url.username ||
+            url.password ||
+            !Object.values(all("playlist")).some((p) =>
+              p.tracks.some((t) => t.key === b.key),
+            )
+          )
+            throw Error("請從線上搜尋結果選擇曲目");
+          save("onlineMatch", b.key, s);
           break;
         }
         case "/match":
@@ -199,7 +247,13 @@ export function listen(port = 8731) {
             )
           )
             throw Error("找不到配對曲目");
-          save("match", b.key, b.song);
+          transaction(() => {
+            save("match", b.key, b.song);
+            db.prepare("DELETE FROM objects WHERE kind=? AND id=?").run(
+              "onlineMatch",
+              b.key,
+            );
+          });
           break;
         case "/edit": {
           const p = get("playlist", b.playlist);

@@ -93,6 +93,23 @@ test("two clients share imported playlists, manual matches and feedback; stream 
     ["one", "one"],
   );
   assert.equal(state.feedback.one.like, true);
+  const paste = { name: "Road", content: "A - First\nB - Second\nA - First" };
+  await post("/import/paste", paste);
+  const key = JSON.stringify(["text", "A", "First"]);
+  const song = {
+    id: "online:commons:42",
+    title: "First",
+    artist: "A",
+    url: "https://upload.wikimedia.org/example.mp3",
+  };
+  await post("/match/online", { key, song });
+  await post("/import/paste", paste);
+  const synced = await (await fetch(base + "/state", { headers })).json();
+  const road = synced.playlists.find((p) => p.name === "Road");
+  assert.deepEqual(
+    road.tracks.map((t) => t.online?.id),
+    [song.id, undefined, song.id],
+  );
   const stream = await fetch(base + "/stream?id=one", {
     headers: { ...headers, Range: "bytes=0-1" },
   });

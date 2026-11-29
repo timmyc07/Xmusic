@@ -73,3 +73,23 @@ test("radio excludes seed, dislikes and repeated recordings and varies artists",
     "b",
   ]);
 });
+
+test("Exportify CSV imports quoted titles, recording IDs and duplicates", () => {
+  const row = 'spotify:track:abc,"Part I, Live",Band,120000,TESTISRC';
+  const csv = [
+    "Track URI,Track Name,Artist Name(s),Track Duration (ms),ISRC",
+    row,
+    row,
+  ].join("\n");
+  const [list] = parseExport("Road.csv", csv);
+  assert.equal(list.name, "Road");
+  assert.equal(list.tracks.length, 2);
+  assert.deepEqual(list.tracks[0], {
+    key: "spotify:track:abc",
+    title: "Part I, Live",
+    artist: "Band",
+    duration: 120,
+    isrc: "TESTISRC",
+    url: "https://open.spotify.com/track/abc",
+  });
+});

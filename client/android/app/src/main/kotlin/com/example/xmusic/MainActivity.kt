@@ -32,7 +32,9 @@ class MainActivity : FlutterActivity() {
                             val token = call.argument<String>("token")
 
                             val tracks = call.argument<List<Map<String,String>>>("tracks")!!
-                            PlaybackService.authorization = if (token == null) emptyMap() else tracks.associate { it.getValue("url") to "Bearer $token" }
+                            PlaybackService.authorization = if (token == null) emptyMap() else tracks
+                                .filterNot { it.getValue("id").startsWith("online:") }
+                                .associate { it.getValue("url") to "Bearer $token" }
                             p.setMediaItems(tracks.map { t -> MediaItem.Builder().setUri(t.getValue("url")).setMediaId(t.getValue("id"))
                                 .setMediaMetadata(MediaMetadata.Builder().setTitle(t["title"]).setArtist(t["artist"]).build()).build() })
                             p.prepare(); p.play()

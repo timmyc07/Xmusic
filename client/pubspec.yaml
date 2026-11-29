@@ -12,7 +12,8 @@ dependencies:
   url_launcher: 6.3.3
   flutter_secure_storage: 11.2.0
   just_audio: 0.10.6
-  just_audio_windows: 0.2.4
+  just_audio_media_kit: 2.1.0
+  media_kit_libs_windows_audio: 1.0.9
   smtc_windows: 1.1.0
   # Must match the bindings shipped by smtc_windows 1.1.0.
   flutter_rust_bridge: 2.11.1

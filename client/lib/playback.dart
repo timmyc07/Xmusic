@@ -3,9 +3,12 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:just_audio/just_audio.dart';
+import 'package:just_audio_media_kit/just_audio_media_kit.dart';
 import 'package:smtc_windows/smtc_windows.dart';
 
 typedef RowData = Map<String, dynamic>;
+
+const xmusicUserAgent = 'Xmusic/0.1 (https://github.com/timmyc07/Xmusic)';
 
 class Playback {
   static const channel = MethodChannel('xmusic/media');
@@ -16,6 +19,7 @@ class Playback {
 
   Future<void> init() async {
     if (Platform.isAndroid) return;
+    if (Platform.isWindows) JustAudioMediaKit.ensureInitialized();
     final p = desktop = AudioPlayer(
       useProxyForRequestHeaders: Platform.isWindows,
     );
@@ -86,7 +90,11 @@ class Playback {
       for (final s in songs)
         AudioSource.uri(
           Uri.parse(s['url']),
-          headers: token == null ? null : {'Authorization': 'Bearer $token'},
+          headers: s['source'] == 'Wikimedia Commons'
+              ? {'User-Agent': xmusicUserAgent}
+              : token == null || s['id'].toString().startsWith('online:')
+              ? null
+              : {'Authorization': 'Bearer $token'},
         ),
     ]);
     unawaited(p.play());
