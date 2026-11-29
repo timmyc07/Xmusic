@@ -35,7 +35,11 @@ class MainActivity : FlutterActivity() {
                                 .setMediaMetadata(MediaMetadata.Builder().setTitle(t["title"]).setArtist(t["artist"]).build()).build() })
                             p.prepare(); p.play()
                         }
-                        "toggle" -> if (p.playWhenReady) p.pause() else p.play()
+                        "toggle" -> when {
+                            p.playbackState == Player.STATE_ENDED -> { p.seekToDefaultPosition(0); p.play() }
+                            p.playWhenReady -> p.pause()
+                            else -> p.play()
+                        }
                         "next" -> if (p.hasNextMediaItem()) p.seekToNextMediaItem()
                         "previous" -> p.seekToPrevious()
                         "seek" -> p.seekTo(call.argument<Number>("ms")!!.toLong())

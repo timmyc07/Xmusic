@@ -141,6 +141,6 @@ class Playback {
 
   Future<void> dispose() async {
     await desktop?.dispose();
-    windows?.dispose();
+    await windows?.dispose();
   }
 }
