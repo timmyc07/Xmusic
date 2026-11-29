@@ -1,0 +1,22 @@
+name: xmusic
+description: Private music library and player
+publish_to: none
+version: 0.1.0+1
+environment:
+  sdk: ^3.14.0
+dependencies:
+  flutter:
+    sdk: flutter
+  material_ui: ^1.1.0
+  file_selector: 1.1.0
+  url_launcher: 6.3.3
+  flutter_secure_storage: 11.2.0
+  just_audio: 0.10.6
+  just_audio_windows: 0.2.4
+  smtc_windows: 1.1.0
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+flutter:
+  uses-material-design: true

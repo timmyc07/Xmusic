@@ -1,0 +1,12 @@
+{
+  "name": "xmusic-private-server",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24.0"
+  },
+  "scripts": {
+    "start": "node --env-file-if-exists=.env server/main.js",
+    "test": "node --test server/*.test.js"
+  }
+}

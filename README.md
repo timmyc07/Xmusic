@@ -1,0 +1,36 @@
+# Xmusic
+
+給 Windows、macOS、Android 的私人音樂播放器。從匯出的歌單找出自己曲庫已有的歌曲，選定音源後，三台裝置共用同一份歌單與喜好。
+
+## 啟動私人服務
+
+1. 準備 Node.js 24.22 或以上版本與可連線的 Navidrome，將音樂檔放入 Navidrome 的音樂資料夾並完成掃描。
+2. 複製 `.env.example` 為 `.env`。填入專用的隨機連線金鑰及 Navidrome 使用者名稱、密碼。可以用 `node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"` 產生金鑰。
+3. 在專案根目錄執行 `npm start`。服務監聽 `127.0.0.1:8731`，歌單與喜好保存在 `data/xmusic.sqlite`。跨裝置請透過自己的 HTTPS 反向代理連至此服務，三端使用同一個網址與金鑰。金鑰的持有者可管理整個私人曲庫。
+4. 在 App 的「管理」輸入服務網址與金鑰，點「儲存並連線」。輸入從伺服器可到達的 Navidrome 網址，點「儲存並掃描曲庫」。手機可開啟本機省流模式。新增音檔後再次掃描。
+
+## 使用播放器
+
+- **歌單**支援解壓縮後的 Spotify 個人資料 `Playlist*.json` 及 Google Takeout「YouTube 和 YouTube Music」內含 `Video ID` 欄的各歌單 CSV。選擇單一歌單的影片清單。若 Takeout 只含 ID，點「前往原平台」辨識歌曲，再用「配對音源」搜尋私人曲庫。登入者的 LM 收藏網址本身不包含歌單資料。
+- **重匯**沿用相同檔名及歌單名稱，會以匯出順序更新曲目，保留相同來源 ID 的手動配對。要保留獨立編輯的版本可另建私人歌單。
+- **曲庫**搜尋歌名和歌手。歌曲選單可收藏、加入歌單或開電台。三個外部搜尋入口會把查詢交給對應平台。底部播放列可展開佇列與進度控制。
+- **驗收**先記下每份歌單的總數、可播放、待確認和缺音源數，抽查原版與現場版。用同一歌單在 Android 鎖屏播放 30 分鐘，測試耳機按鍵、來電、換曲；桌面測試最小化與系統媒體鍵。選十首種子歌，比較各十首續播的願聽比例與錯版數，一週後再評一次。
+
+## 建置與測試
+
+使用 Flutter 3.50.1，套件版本見 `client/pubspec.lock`。在根目錄執行 `npm test` 測試匯入、配對、電台、SQLite 同步與代理串流。Flutter 指令在 `client` 目錄執行。
+
+```sh
+flutter pub get
+flutter analyze
+flutter test
+flutter build windows
+# macOS 上執行
+flutter build macos
+# 安裝 Android SDK 後執行
+flutter build apk
+```
+
+Windows 建置使用 Visual Studio C++ 桌面工具鏈、NuGet、Rust 與 Flutter 外掛連結支援。macOS 建置使用 Xcode。Android 背景播放採用 Media3 1.11.1。後端使用 OpenSubsonic 的 search3 與 stream，直接回傳音源，支援 Range 請求。
+
+[Flutter 桌面建置](https://docs.flutter.dev/platform-integration/desktop) · [OpenSubsonic search3](https://opensubsonic.netlify.app/docs/endpoints/search3/) · [Media3 背景服務](https://developer.android.com/media/media3/session/background-playback)
