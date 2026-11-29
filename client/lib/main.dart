@@ -5,6 +5,7 @@ import 'package:file_selector/file_selector.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'api.dart';
+import 'online_music.dart';
 import 'playback.dart';
 
 void main() {
@@ -354,18 +355,23 @@ class _LibraryPageState extends State<LibraryPage> {
           Wrap(
             spacing: 8,
             children: [
-              for (final e in {
-                'YouTube': Uri.https('www.youtube.com', '/results', {
-                  'search_query': query,
-                }),
-                'Spotify': Uri.https('open.spotify.com', '/search/$query'),
-                'SoundCloud': Uri.https('soundcloud.com', '/search/sounds', {
-                  'q': query,
-                }),
-              }.entries)
+              for (final source in MusicSource.values)
                 ActionChip(
-                  label: Text(e.key),
-                  onPressed: () => run(() => external(e.value)),
+                  label: Text(source.label),
+                  onPressed: () => run(() async {
+                    if (status['playing'] == true && status['ended'] != true) {
+                      await player.command('toggle');
+                    }
+                    if (!mounted) return;
+                    await Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => OnlineMusicPage(
+                          source: source,
+                          query: query.trim(),
+                        ),
+                      ),
+                    );
+                  }),
                 ),
             ],
           ),
