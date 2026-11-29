@@ -20,8 +20,17 @@ class Xmusic extends StatelessWidget {
     debugShowCheckedModeBanner: false,
     theme: ThemeData(
       colorScheme: ColorScheme.fromSeed(
-        seedColor: const Color(0xffa8df91),
+        seedColor: const Color(0xff99e6c0),
         brightness: Brightness.dark,
+      ),
+      scaffoldBackgroundColor: const Color(0xff101113),
+      inputDecorationTheme: const InputDecorationTheme(
+        filled: true,
+        fillColor: Color(0xff222528),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.all(Radius.circular(14)),
+          borderSide: BorderSide.none,
+        ),
       ),
       useMaterial3: true,
     ),
@@ -50,6 +59,21 @@ class _LibraryPageState extends State<LibraryPage> {
   String query = '', message = '';
   String? selected;
   final played = <String>{};
+  final search = TextEditingController();
+  final searchFocus = FocusNode();
+  bool queueOpen = false;
+  static const names = ['曲庫', '歌單', '收藏', '管理'];
+  static const icons = [
+    Icons.library_music_rounded,
+    Icons.queue_music_rounded,
+    Icons.favorite_rounded,
+    Icons.tune_rounded,
+  ];
+  void navigate(int index) => setState(() {
+    page = index;
+    full = false;
+    selected = null;
+  });
   @override
   void initState() {
     super.initState();
@@ -62,7 +86,7 @@ class _LibraryPageState extends State<LibraryPage> {
       saver = await api.storage.read(key: 'saver') == 'true';
       timer = Timer.periodic(const Duration(seconds: 1), (_) => poll());
       if (api.base.isEmpty) {
-        setState(() => page = 3);
+        setState(() {});
       } else {
         await refresh();
       }
@@ -73,6 +97,8 @@ class _LibraryPageState extends State<LibraryPage> {
   void dispose() {
     timer?.cancel();
     player.dispose();
+    search.dispose();
+    searchFocus.dispose();
     api.client.close();
     for (final c in [host, secret, nav]) {
       c.dispose();
@@ -324,13 +350,6 @@ class _LibraryPageState extends State<LibraryPage> {
         .toList();
     return Column(
       children: [
-        TextField(
-          decoration: const InputDecoration(
-            prefixIcon: Icon(Icons.search),
-            hintText: '搜尋歌曲或歌手',
-          ),
-          onChanged: (v) => setState(() => query = v),
-        ),
         if (query.trim().isNotEmpty)
           Wrap(
             spacing: 8,
@@ -352,7 +371,35 @@ class _LibraryPageState extends State<LibraryPage> {
           ),
         Expanded(
           child: items.isEmpty
-              ? Center(child: Text(favorites ? '還沒有收藏的歌曲' : '曲庫沒有符合的歌曲'))
+              ? Center(
+                  child: SingleChildScrollView(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          favorites
+                              ? Icons.favorite_border
+                              : Icons.album_outlined,
+                          size: 48,
+                          color: Colors.white38,
+                        ),
+                        const SizedBox(height: 12),
+                        Text(
+                          favorites
+                              ? '還沒有收藏的歌曲'
+                              : query.isEmpty
+                              ? '你的曲庫尚未加入音樂'
+                              : '找不到符合的歌曲',
+                        ),
+                        if (!favorites && query.isEmpty)
+                          TextButton(
+                            onPressed: () => navigate(3),
+                            child: Text(state.isEmpty ? '連接私人服務' : '管理音源'),
+                          ),
+                      ],
+                    ),
+                  ),
+                )
               : ListView.builder(
                   itemCount: items.length,
                   itemBuilder: (_, i) => songTile(items[i]),
@@ -607,6 +654,52 @@ class _LibraryPageState extends State<LibraryPage> {
         ],
       );
     }
+    if (MediaQuery.sizeOf(context).width >= 760) {
+      String time(int ms) =>
+          '${ms ~/ 60000}:${(ms ~/ 1000 % 60).toString().padLeft(2, "0")}';
+      return Row(
+        children: [
+          Expanded(
+            child: ListTile(
+              leading: const Icon(Icons.album_rounded, size: 36),
+              title: Text(
+                song?['title'] ?? '尚未播放',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              subtitle: Text(song?['artist'] ?? '播放佇列'),
+              onTap: () => setState(() => full = true),
+            ),
+          ),
+          Expanded(
+            flex: 2,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                buttons,
+                Row(
+                  children: [
+                    Text(time(pos)),
+                    Expanded(
+                      child: Slider(
+                        value: pos.clamp(0, duration).toDouble(),
+                        max: duration > 0 ? duration.toDouble() : 1,
+                        onChanged: duration > 0
+                            ? (v) =>
+                                  run(() => player.command('seek', v.toInt()))
+                            : null,
+                      ),
+                    ),
+                    Text(time(duration)),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          const Spacer(),
+        ],
+      );
+    }
     return ListTile(
       onTap: () => setState(() => full = true),
       title: Text(
@@ -619,79 +712,275 @@ class _LibraryPageState extends State<LibraryPage> {
     );
   }
 
-  @override
-  Widget build(BuildContext context) {
-    const names = ['曲庫', '歌單', '收藏', '管理'],
-        icons = [
-          Icons.library_music,
-          Icons.queue_music,
-          Icons.favorite_outline,
-          Icons.settings_outlined,
-        ];
-    final wide = MediaQuery.sizeOf(context).width >= 720;
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(full ? '正在播放' : 'Xmusic  /  ${names[page]}'),
-        leading: full
-            ? IconButton(
-                icon: const Icon(Icons.expand_more),
-                onPressed: () => setState(() => full = false),
-              )
-            : null,
-        actions: [
-          if (api.base.isNotEmpty)
-            IconButton(
-              tooltip: '重新整理',
-              onPressed: () => run(refresh),
-              icon: const Icon(Icons.refresh),
+  Widget sidebar() => SizedBox(
+    width: 196,
+    child: Padding(
+      padding: const EdgeInsets.fromLTRB(12, 18, 8, 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Padding(
+            padding: EdgeInsets.fromLTRB(12, 0, 0, 28),
+            child: Row(
+              children: [
+                Icon(Icons.graphic_eq_rounded, color: Color(0xff99e6c0)),
+                SizedBox(width: 8),
+                Text(
+                  'Xmusic',
+                  style: TextStyle(
+                    fontSize: 24,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -1,
+                  ),
+                ),
+              ],
             ),
+          ),
+          for (int i = 0; i < 4; i++)
+            ListTile(
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
+              selectedTileColor: const Color(0xff26352e),
+              selected: page == i,
+              leading: Icon(icons[i]),
+              title: Text(names[i]),
+              onTap: () => navigate(i),
+            ),
+          const Divider(height: 32),
+          const Padding(
+            padding: EdgeInsets.only(left: 14),
+            child: Text('我的歌單', style: TextStyle(color: Colors.white60)),
+          ),
+          Expanded(
+            child: ListView(
+              children: [
+                for (final p in lists)
+                  ListTile(
+                    leading: const Icon(Icons.queue_music, size: 18),
+                    dense: true,
+                    title: Text(
+                      p['name'],
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    onTap: () => setState(() {
+                      page = 1;
+                      selected = p['id'];
+                      full = false;
+                    }),
+                  ),
+              ],
+            ),
+          ),
         ],
       ),
+    ),
+  );
+  Widget queuePanel() => SizedBox(
+    width: 256,
+    child: Padding(
+      padding: const EdgeInsets.all(14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Expanded(
+                child: Text(
+                  '播放佇列',
+                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
+                ),
+              ),
+              IconButton(
+                tooltip: '關閉佇列',
+                onPressed: () => setState(() => queueOpen = false),
+                icon: const Icon(Icons.close),
+              ),
+            ],
+          ),
+          Expanded(
+            child: player.queue.isEmpty
+                ? const Center(child: Text('佇列是空的'))
+                : ListView.builder(
+                    itemCount: player.queue.length,
+                    itemBuilder: (_, i) {
+                      final t = player.queue[i];
+                      return ListTile(
+                        leading: Icon(
+                          status['index'] == i
+                              ? Icons.graphic_eq
+                              : Icons.music_note,
+                        ),
+                        title: Text(t['title']),
+                        subtitle: Text(t['artist'] ?? ''),
+                      );
+                    },
+                  ),
+          ),
+        ],
+      ),
+    ),
+  );
+  Widget browseHeader() {
+    final subtitle = switch (page) {
+      0 => '${songs.length} 首歌曲',
+      1 => '${lists.length} 份歌單',
+      2 => '${songs.where((s) => prefs[s["id"]]?["like"] == true).length} 首收藏',
+      _ => '服務連線與播放音質',
+    };
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 16),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: [
+            page == 2 ? const Color(0xff45355c) : const Color(0xff27453c),
+            const Color(0xff191e20),
+          ],
+        ),
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  names[page],
+                  style: const TextStyle(
+                    fontSize: 30,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                Text(subtitle, style: const TextStyle(color: Colors.white70)),
+              ],
+            ),
+          ),
+          Icon(icons[page], size: 42, color: Colors.white38),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final width = MediaQuery.sizeOf(context).width, wide = width >= 760;
+    final showQueue = wide && queueOpen && width >= 1040;
+    final content = switch (page) {
+      0 => library(false),
+      1 => playlists(),
+      2 => library(true),
+      _ => admin(),
+    };
+    return Scaffold(
       body: SafeArea(
         child: Column(
           children: [
-            if (message.isNotEmpty)
-              ListTile(
-                title: Text(message),
-                trailing: IconButton(
-                  icon: const Icon(Icons.close),
-                  onPressed: () => notice(''),
-                ),
-              ),
             Expanded(
-              child: full
-                  ? controls(large: true)
-                  : Row(
-                      children: [
-                        if (wide)
-                          NavigationRail(
-                            selectedIndex: page,
-                            labelType: NavigationRailLabelType.all,
-                            onDestinationSelected: (v) =>
-                                setState(() => page = v),
-                            destinations: [
-                              for (int i = 0; i < 4; i++)
-                                NavigationRailDestination(
-                                  icon: Icon(icons[i]),
-                                  label: Text(names[i]),
+              child: Row(
+                children: [
+                  if (wide) sidebar(),
+                  Expanded(
+                    child: Padding(
+                      padding: EdgeInsets.fromLTRB(wide ? 12 : 16, 10, 16, 4),
+                      child: Column(
+                        children: [
+                          Row(
+                            children: [
+                              if (full)
+                                IconButton(
+                                  tooltip: '返回',
+                                  onPressed: () => setState(() => full = false),
+                                  icon: const Icon(Icons.expand_more),
+                                ),
+                              Expanded(
+                                child: TextField(
+                                  controller: search,
+                                  focusNode: searchFocus,
+                                  onChanged: (value) => setState(() {
+                                    query = value;
+                                    page = 0;
+                                    full = false;
+                                  }),
+                                  onSubmitted: (_) => navigate(0),
+                                  decoration: InputDecoration(
+                                    isDense: true,
+                                    hintText: '搜尋歌曲或歌手',
+                                    prefixIcon: const Icon(Icons.search),
+                                    suffixIcon: query.isEmpty
+                                        ? null
+                                        : IconButton(
+                                            tooltip: '清除搜尋',
+                                            icon: const Icon(Icons.close),
+                                            onPressed: () {
+                                              search.clear();
+                                              setState(() => query = '');
+                                            },
+                                          ),
+                                  ),
+                                ),
+                              ),
+                              if (api.base.isNotEmpty)
+                                IconButton(
+                                  tooltip: '重新整理',
+                                  onPressed: () => run(refresh),
+                                  icon: const Icon(Icons.refresh),
                                 ),
                             ],
                           ),
-                        Expanded(
-                          child: Padding(
-                            padding: const EdgeInsets.all(16),
-                            child: switch (page) {
-                              0 => library(false),
-                              1 => playlists(),
-                              2 => library(true),
-                              _ => admin(),
-                            },
+                          if (message.isNotEmpty)
+                            ListTile(
+                              title: Text(
+                                message,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              trailing: IconButton(
+                                icon: const Icon(Icons.close),
+                                onPressed: () => notice(''),
+                              ),
+                            ),
+                          const SizedBox(height: 12),
+                          if (!full &&
+                              MediaQuery.sizeOf(context).height > 480) ...[
+                            browseHeader(),
+                            const SizedBox(height: 12),
+                          ],
+                          Expanded(
+                            child: full ? controls(large: true) : content,
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
+                  ),
+                  if (showQueue && !full) queuePanel(),
+                ],
+              ),
             ),
-            if (!full) controls(),
+            if (!full)
+              ColoredBox(
+                color: const Color(0xff1d2022),
+                child: Row(
+                  children: [
+                    Expanded(child: controls()),
+                    if (wide)
+                      IconButton(
+                        tooltip: '播放佇列',
+                        isSelected: showQueue,
+                        onPressed: () => setState(() {
+                          if (width >= 1040) {
+                            queueOpen = !queueOpen;
+                          } else {
+                            full = true;
+                          }
+                        }),
+                        icon: const Icon(Icons.queue_music),
+                      ),
+                  ],
+                ),
+              ),
           ],
         ),
       ),
@@ -699,7 +988,7 @@ class _LibraryPageState extends State<LibraryPage> {
           ? null
           : NavigationBar(
               selectedIndex: page,
-              onDestinationSelected: (v) => setState(() => page = v),
+              onDestinationSelected: navigate,
               destinations: [
                 for (int i = 0; i < 4; i++)
                   NavigationDestination(icon: Icon(icons[i]), label: names[i]),
