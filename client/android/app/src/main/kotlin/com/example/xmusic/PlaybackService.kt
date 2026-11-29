@@ -3,6 +3,7 @@ package com.example.xmusic
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.Player
+import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -13,10 +14,14 @@ import androidx.media3.session.MediaSessionService
 class PlaybackService : MediaSessionService() {
     private lateinit var session: MediaSession
     companion object {
-        val http = DefaultHttpDataSource.Factory()
+        @Volatile var authorization: Map<String, String> = emptyMap()
     }
     override fun onCreate() {
         super.onCreate()
+        val http = ResolvingDataSource.Factory(DefaultHttpDataSource.Factory()) { spec ->
+            val header = authorization[spec.uri.toString()]
+            if (header == null) spec else spec.withAdditionalHeaders(mapOf("Authorization" to header))
+        }
         val player = ExoPlayer.Builder(this)
             .setMediaSourceFactory(DefaultMediaSourceFactory(http))
             .setAudioAttributes(AudioAttributes.DEFAULT, true)

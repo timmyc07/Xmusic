@@ -29,8 +29,10 @@ class MainActivity : FlutterActivity() {
                     val p = future.get()
                     when(call.method) {
                         "load" -> {
-                            PlaybackService.http.setDefaultRequestProperties(mapOf("Authorization" to "Bearer " + call.argument<String>("token")))
+                            val token = call.argument<String>("token")
+
                             val tracks = call.argument<List<Map<String,String>>>("tracks")!!
+                            PlaybackService.authorization = if (token == null) emptyMap() else tracks.associate { it.getValue("url") to "Bearer $token" }
                             p.setMediaItems(tracks.map { t -> MediaItem.Builder().setUri(t.getValue("url")).setMediaId(t.getValue("id"))
                                 .setMediaMetadata(MediaMetadata.Builder().setTitle(t["title"]).setArtist(t["artist"]).build()).build() })
                             p.prepare(); p.play()

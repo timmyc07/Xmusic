@@ -5,6 +5,7 @@ import 'package:file_selector/file_selector.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'api.dart';
+import 'online_catalog.dart';
 import 'playback.dart';
 
 void main() {
@@ -59,6 +60,51 @@ class _LibraryPageState extends State<LibraryPage> {
   String query = '', message = '';
   String? selected;
   final played = <String>{};
+  final catalog = OnlineCatalog();
+  List<RowData> results = [];
+  bool finding = false, searched = false;
+  String? onlineError;
+  int searchRevision = 0;
+
+  void changeQuery(String value) => setState(() {
+    query = value;
+    searchRevision++;
+    results = [];
+    finding = false;
+    searched = false;
+    onlineError = null;
+    page = 0;
+    full = false;
+  });
+
+  Future<void> findOnline() async {
+    final term = query.trim();
+    if (term.isEmpty || finding) return;
+    final revision = ++searchRevision;
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() {
+      page = 0;
+      full = false;
+      finding = true;
+      searched = true;
+      onlineError = null;
+    });
+    try {
+      final found = await catalog.search(term);
+      if (mounted && revision == searchRevision) {
+        setState(() => results = found);
+      }
+    } catch (e) {
+      if (mounted && revision == searchRevision) {
+        setState(() => onlineError = e.toString());
+      }
+    } finally {
+      if (mounted && revision == searchRevision) {
+        setState(() => finding = false);
+      }
+    }
+  }
+
   final search = TextEditingController();
   final searchFocus = FocusNode();
   bool queueOpen = false;
@@ -99,6 +145,7 @@ class _LibraryPageState extends State<LibraryPage> {
     player.dispose();
     search.dispose();
     searchFocus.dispose();
+    catalog.close();
     api.client.close();
     for (final c in [host, secret, nav]) {
       c.dispose();
@@ -148,7 +195,9 @@ class _LibraryPageState extends State<LibraryPage> {
           next['id'] != prev['id'] || next['index'] != prev['index'];
       final ended = next['ended'] == true && prev['ended'] != true;
       final id = prev['id'];
-      if (id != null && (changed || ended)) {
+      if (id != null &&
+          !id.toString().startsWith('online:') &&
+          (changed || ended)) {
         final ms = prev['position'] ?? 0, duration = prev['duration'] ?? 0;
         final event = ended || (duration > 0 && ms >= duration - 2500)
             ? 'complete'
@@ -159,7 +208,10 @@ class _LibraryPageState extends State<LibraryPage> {
           await api.request('/feedback', {'song': id, 'event': event});
         }
       }
-      if (changed && next['id'] != null && !played.add(next['id'])) {
+      if (changed &&
+          next['id'] != null &&
+          !next['id'].toString().startsWith('online:') &&
+          !played.add(next['id'])) {
         await api.request('/feedback', {'song': next['id'], 'event': 'replay'});
       }
     });
@@ -338,6 +390,37 @@ class _LibraryPageState extends State<LibraryPage> {
       ],
     ),
   );
+  void showCredits(RowData song) {
+    showDialog<void>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('來源與授權'),
+        content: SelectableText(
+          song['attribution'] ??
+              '${song["title"]} · ${song["artist"]} · ${song["license"]}',
+        ),
+        actions: [
+          if (song['sourceUrl'] != null)
+            TextButton(
+              onPressed: () =>
+                  run(() => external(Uri.parse(song['sourceUrl']))),
+              child: const Text('作品來源'),
+            ),
+          if (song['licenseUrl'] != null)
+            TextButton(
+              onPressed: () =>
+                  run(() => external(Uri.parse(song['licenseUrl']))),
+              child: const Text('授權條款'),
+            ),
+          TextButton(
+            onPressed: () => Navigator.pop(c),
+            child: const Text('關閉'),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget library(bool favorites) {
     final items = songs
         .where(
@@ -348,27 +431,53 @@ class _LibraryPageState extends State<LibraryPage> {
               ),
         )
         .toList();
-    return Column(
-      children: [
-        if (query.trim().isNotEmpty)
-          Wrap(
-            spacing: 8,
+    if (!favorites && query.trim().isNotEmpty) {
+      return ListView(
+        children: [
+          Row(
             children: [
-              for (final e in {
-                'YouTube': Uri.https('www.youtube.com', '/results', {
-                  'search_query': query,
-                }),
-                'Spotify': Uri.https('open.spotify.com', '/search/$query'),
-                'SoundCloud': Uri.https('soundcloud.com', '/search/sounds', {
-                  'q': query,
-                }),
-              }.entries)
-                ActionChip(
-                  label: Text(e.key),
-                  onPressed: () => run(() => external(e.value)),
+              const Expanded(
+                child: Text(
+                  '線上歌曲',
+                  style: TextStyle(fontSize: 19, fontWeight: FontWeight.bold),
                 ),
+              ),
+              TextButton.icon(
+                onPressed: finding ? null : findOnline,
+                icon: const Icon(Icons.search),
+                label: const Text('搜尋線上曲庫'),
+              ),
             ],
           ),
+          if (finding) const LinearProgressIndicator(),
+          if (onlineError != null) Text(onlineError!),
+          if (!finding && searched && results.isEmpty && onlineError == null)
+            const ListTile(title: Text('沒有找到可完整播放的歌曲')),
+          for (int i = 0; i < results.length; i++)
+            ListTile(
+              leading: const Icon(Icons.play_circle_outline),
+              title: Text(results[i]['title']),
+              subtitle: Text('${results[i]['artist']} · Jamendo'),
+              onTap: () => run(() async {
+                await player.load(results.sublist(i), null);
+                await poll();
+              }),
+              trailing: IconButton(
+                tooltip: '來源與授權',
+                icon: const Icon(Icons.info_outline),
+                onPressed: () => showCredits(results[i]),
+              ),
+            ),
+          if (items.isNotEmpty) ...[
+            const Divider(),
+            const Text('私人曲庫'),
+            for (final item in items) songTile(item),
+          ],
+        ],
+      );
+    }
+    return Column(
+      children: [
         Expanded(
           child: items.isEmpty
               ? Center(
@@ -388,7 +497,7 @@ class _LibraryPageState extends State<LibraryPage> {
                           favorites
                               ? '還沒有收藏的歌曲'
                               : query.isEmpty
-                              ? '你的曲庫尚未加入音樂'
+                              ? '輸入歌名或歌手，搜尋可播放的線上音樂'
                               : '找不到符合的歌曲',
                         ),
                         if (!favorites && query.isEmpty)
@@ -597,7 +706,7 @@ class _LibraryPageState extends State<LibraryPage> {
     ],
   );
   Widget controls({bool large = false}) {
-    final song = songs.where((s) => s['id'] == status['id']).firstOrNull;
+    final song = player.queue.where((s) => s['id'] == status['id']).firstOrNull;
     final playing = status['playing'] == true && status['ended'] != true;
     final duration = (status['duration'] ?? 0) as int,
         pos = (status['position'] ?? 0) as int;
@@ -899,15 +1008,12 @@ class _LibraryPageState extends State<LibraryPage> {
                                 child: TextField(
                                   controller: search,
                                   focusNode: searchFocus,
-                                  onChanged: (value) => setState(() {
-                                    query = value;
-                                    page = 0;
-                                    full = false;
-                                  }),
-                                  onSubmitted: (_) => navigate(0),
+                                  textInputAction: TextInputAction.search,
+                                  onChanged: changeQuery,
+                                  onSubmitted: (_) => findOnline(),
                                   decoration: InputDecoration(
                                     isDense: true,
-                                    hintText: '搜尋歌曲或歌手',
+                                    hintText: '搜尋線上歌曲或歌手',
                                     prefixIcon: const Icon(Icons.search),
                                     suffixIcon: query.isEmpty
                                         ? null
@@ -916,7 +1022,7 @@ class _LibraryPageState extends State<LibraryPage> {
                                             icon: const Icon(Icons.close),
                                             onPressed: () {
                                               search.clear();
-                                              setState(() => query = '');
+                                              changeQuery('');
                                             },
                                           ),
                                   ),

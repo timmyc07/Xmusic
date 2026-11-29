@@ -63,7 +63,7 @@ class Playback {
     }
   }
 
-  Future<void> load(List<RowData> songs, String token) async {
+  Future<void> load(List<RowData> songs, String? token) async {
     if (songs.isEmpty) return;
     if (Platform.isAndroid) {
       await channel.invokeMethod('load', {
@@ -86,7 +86,7 @@ class Playback {
       for (final s in songs)
         AudioSource.uri(
           Uri.parse(s['url']),
-          headers: {'Authorization': 'Bearer $token'},
+          headers: token == null ? null : {'Authorization': 'Bearer $token'},
         ),
     ]);
     unawaited(p.play());
